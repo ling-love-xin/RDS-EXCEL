@@ -10,17 +10,20 @@
 |---|---|---|
 | ironcalc | 0.9 | 电子表格引擎（`ironcalc::base` = ironcalc_base） |
 | gpui-kit | 0.8 | UI 框架，`features = ["gpui-fast"]` 一条依赖同时启用 gpui-fast + gpui-fast-platform + gpui-fast-web |
-| Rust | 1.98 (stable, x86_64-pc-windows-msvc) | 工具链位于 `D:\dev` |
+| Rust | 1.98 (stable, x86_64-pc-windows-msvc) | 当前仅在 Windows 上验证，路径与相关环境见下方 `PYTHONHOME` 说明 |
 
 ## 构建与运行
 
 ```powershell
-Set-Location "E:\RDS\RDS-EXCEL"
+cd RDS-EXCEL
 cargo build        # 编译
 cargo run          # 启动应用
 ```
 
 产物：`target\debug\rds-excel.exe`
+
+> 测试请使用 `cargo test -j 1`：默认并行编译在当前 Windows 工具链上会触发
+> rustc 栈溢出（`STATUS_STACK_BUFFER_OVERRUN`）并报 `can't find crate`。
 
 ## 功能（IronCalc 既有能力）
 
@@ -418,15 +421,16 @@ UI 交互参考 [VisiGrid](https://github.com/VisiGrid/VisiGrid)：命令面板�
 - **真实窗口**：`rds_b20_palette.png`（填充调色板 32 色 + `No Color` + `＋ Custom…`）、
   `rds_b20_panel.png`（`#00A2FF` 打开的面板：SV 方块/色相条/Hex 框/预览块/Cancel·✓Apply）、
   `rds_b20_applied.png`（键入 `00A2FF` 后 Apply，A1 填充 #00A2FF，选区移到 A2）。
-- **本批遇到的两个环境坑（都已绕开，不改用户环境）**：
-  1. `computer_use_tool` 全程不可用：报 `PYTHONHOME = 'D:\dev\python\python314'` 与
-     `sandbox_runtime` 自带 Python 3.13 冲突（`Failed to import encodings module`）。
-     该变量被**已启动的宿主进程继承**，改注册表后重新调用仍读旧值——已恢复为用户原值。
+- **本批遇到的两个环境坑（都已绕开，未改动本机环境）**：
+  1. `computer_use_tool`（桌面截图/点击）不可用：宿主 `PYTHONHOME` 指向本机 Python 3.14，
+     与沙箱内置的 Python 3.13 冲突，报 `Failed to import encodings module`。
+     该变量被**已启动的宿主进程继承**，改注册表后重新调用仍读旧值——最终恢复为原值。
+     若你也在 Windows 上做同类截图，先确认 `PYTHONHOME` 为空或与沙箱版本一致。
   2. gpui 离屏 `window.render_to_image()` 在 Windows 直接 bail
-     （`no HeadlessRenderer configured`，注释写明只有 macOS 有 Metal 实现），
+     （`no HeadlessRenderer configured`，源码注释写明只有 macOS 提供 Metal 实现），
      故退回「真实窗口 + PowerShell `Graphics.CopyFromScreen` 截窗口矩形」。
      配合 `RDS_SNAPSHOT` 环境变量（`palette` / `panel` / `applied`）在启动时预置 UI 状态，
-     无需鼠标注入就能拍到这三种画面。
+     无需鼠标注入就能拍到这三种画面；该钩子只在 `AppView::new` 里读一次，正常启动不受影响。
 
 ## 架构要点
 
