@@ -1,0 +1,22 @@
+# Rust build output
+/target/
+
+# Upstream VisiGrid checkout kept locally for interaction reference only.
+# It has its own .git and must not be vendored into this repository.
+/visigrid-app/
+
+# Editor / backup leftovers
+*.bak*
+*.bak[0-9]*
+*~
+*.swp
+*.tmp
+
+# Local runtime state
+.rds-excel-pinned.txt
+.rds-excel-recent.txt
+
+# OS noise
+Thumbs.db
+desktop.ini
+.DS_Store

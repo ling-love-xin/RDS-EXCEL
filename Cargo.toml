@@ -1,0 +1,16 @@
+[package]
+name = "rds-excel"
+version = "0.1.0"
+edition = "2021"
+description = "RDS-EXCEL — native desktop spreadsheet built on IronCalc engine and GPUI Kit (gpui-fast)"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+ironcalc = "0.9"
+gpui-kit = { version = "0.8", features = ["gpui-fast"] }
+fontdue = "0.9.5"
+tiny-skia = "0.12.0"
+serde_json = "1.0.154"
+
+[dev-dependencies]
+gpui-kit = { version = "0.8", features = ["gpui-fast", "test-support"] }
