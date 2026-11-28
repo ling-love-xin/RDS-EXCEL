@@ -210,6 +210,7 @@ tests/         # headless 集成测试（#[gpui_kit::test]，不依赖真实窗�
 └── color_picker.rs      # 批次20：Hex/HSV 往返 + 键入重推 + 三目标落色/取消（5 用例）
 
 assets/icons/  # Lucide SVG（含批次17 新增 border-all.svg）
+docs/screenshots/  # README 引用的真实窗口截图（批次20 三张）
 ```
 
 拆分原则：`app.rs` / `engine.rs` 只保留类型定义、常量、自由函数与单测，子模块经
@@ -418,9 +419,15 @@ UI 交互参考 [VisiGrid](https://github.com/VisiGrid/VisiGrid)：命令面板�
 - **测试**：`tests/color_picker.rs` 5 用例——Hex/RGB 往返（含 `#abc` 缩写展开与 `#12345`/`#GGGGGG`
   拒绝）、HSV 与三原色/品红的度数对应（含 `360` 回绕）、Hex 键入重推 HSV（第 7 位被丢弃）、
   三个 target 分别落到 `font_color` / `fill_color` / 边框色、Cancel 与半截 Hex 均不落色。
-- **真实窗口**：`rds_b20_palette.png`（填充调色板 32 色 + `No Color` + `＋ Custom…`）、
-  `rds_b20_panel.png`（`#00A2FF` 打开的面板：SV 方块/色相条/Hex 框/预览块/Cancel·✓Apply）、
-  `rds_b20_applied.png`（键入 `00A2FF` 后 Apply，A1 填充 #00A2FF，选区移到 A2）。
+- **真实窗口**（截图已随仓库提供，见 `docs/screenshots/`）：填充调色板 32 色 + `No Color` +
+  新增的 `＋ Custom…`；`#00A2FF` 打开的面板（SV 方块 / 六段色相条 / Hex 框 / 预览块 /
+  Cancel·✓Apply）；键入 `00A2FF` 按 Apply 后 A1 填充生效、选区移到 A2。
+
+<img src="docs/screenshots/batch20-fill-palette.png" width="620" alt="填充调色板：32 色 + No Color + Custom…">
+
+<img src="docs/screenshots/batch20-advanced-color-picker.png" width="620" alt="高级颜色选择器：#00A2FF 的 SV 方块、色相条、Hex 输入与 Apply">
+
+<img src="docs/screenshots/batch20-color-applied.png" width="620" alt="应用结果：A1 填充 #00A2FF">
 - **本批遇到的两个环境坑（都已绕开，未改动本机环境）**：
   1. `computer_use_tool`（桌面截图/点击）不可用：宿主 `PYTHONHOME` 指向本机 Python 3.14，
      与沙箱内置的 Python 3.13 冲突，报 `Failed to import encodings module`。
