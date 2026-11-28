@@ -2,6 +2,8 @@
 //! (split from app.rs).
 use super::*;
 use super::types::*;
+use crate::engine::FormulaHint;
+use crate::formula_helper;
 use gpui_kit::*;
 
 impl AppView {
@@ -217,25 +219,116 @@ impl AppView {
             let cursor_chars = ed.text[..ed.byte_offset(ed.cursor_utf16)].chars().count();
             (ed.text.clone(), cursor_chars)
         };
-        if let Some((items, replace_from)) = self.wb.formula_completion(&snapshot.0, snapshot.1) {
-            let keep = self.completion.as_ref().map(|c| c.selected).unwrap_or(0);
-            self.completion = Some(Completion {
-                items,
+        let text_chars: Vec<char> = snapshot.0.chars().collect();
+        match self.wb.formula_hint(&snapshot.0, snapshot.1) {
+            Some(FormulaHint::List {
+                names,
                 replace_from,
-                selected: keep,
-            });
-        } else {
-            self.completion = None;
+            }) => {
+                // Keep the row the user moved to when the list is still the
+                // same shape (typing narrows it, so clamp instead of reset).
+                let keep = match &self.completion {
+                    Some(Completion::List { selected, .. }) => *selected,
+                    _ => 0,
+                };
+                let prefix: String = text_chars
+                    .get(replace_from..snapshot.1)
+                    .map(|chars| chars.iter().collect())
+                    .unwrap_or_default();
+                let selected = keep.min(names.len().saturating_sub(1));
+                // Nothing left to complete once the typed text *is* the only
+                // candidate ("=SUM"): showing a one-row list would just cover
+                // the cell.
+                if names.len() == 1 && names[0] == prefix {
+                    self.completion = None;
+                    return;
+                }
+                self.completion = Some(Completion::List {
+                    names,
+                    prefix: prefix.to_ascii_uppercase(),
+                    replace_from,
+                    selected,
+                });
+            }
+            Some(FormulaHint::Detail { name, active }) => {
+                // Unknown names (user-defined / typo) get no card.
+                if formula_helper::lookup(&name).is_some() {
+                    self.completion = Some(Completion::Detail { name, active });
+                } else {
+                    self.completion = None;
+                }
+            }
+            None => self.completion = None,
         }
+    }
+
+    /// Test/driver entry: replace the in-cell editor with `text` (cursor at
+    /// the end) and recompute the helper — the same path typing takes.
+    pub fn set_formula_text(&mut self, text: &str) {
+        self.wb.editing = Some(crate::engine::EditState::new(text));
+        self.refresh_completion();
+    }
+
+    /// The editor text as it stands (used by the helper tests after accepting).
+    pub fn edit_text(&self) -> Option<String> {
+        self.wb.editing.as_ref().map(|e| e.text.clone())
+    }
+
+    /// What the helper is currently showing, for headless assertions.
+    pub fn formula_helper_state(&self) -> Option<HelperState> {
+        match &self.completion {
+            Some(Completion::List {
+                names,
+                prefix,
+                replace_from,
+                selected,
+            }) => Some(HelperState::List {
+                names: names.clone(),
+                prefix: prefix.clone(),
+                selected: *selected,
+                replace_from: *replace_from,
+            }),
+            Some(Completion::Detail { name, active }) => Some(HelperState::Detail {
+                name: name.clone(),
+                active: *active,
+                collapsed: self.helper_collapsed,
+            }),
+            None => None,
+        }
+    }
+
+    /// Moves the name list highlight, like the arrow keys do.
+    pub fn helper_move_selection(&mut self, delta: i32) {
+        if let Some(Completion::List { selected, names, .. }) = &mut self.completion {
+            let next = *selected as i32 + delta;
+            *selected = next.clamp(0, names.len().saturating_sub(1) as i32) as usize;
+        }
+    }
+
+    /// Accepts the highlighted row and returns the resulting editor text.
+    pub fn helper_accept(&mut self) -> Option<String> {
+        self.insert_completion();
+        self.edit_text()
+    }
+
+    /// Toggles the detail card's collapsed state (the header chevron).
+    pub fn helper_toggle_collapsed(&mut self) {
+        self.helper_collapsed = !self.helper_collapsed;
     }
 
     /// Insert the selected completion item, replacing the typed prefix.
     pub(super) fn insert_completion(&mut self) {
-        let Some(cp) = &self.completion else {
+        let Some(Completion::List {
+            names,
+            replace_from,
+            selected,
+            ..
+        }) = &self.completion
+        else {
             return;
         };
-        let item = cp.items.get(cp.selected).cloned().unwrap_or_default();
-        let replace_from = cp.replace_from;
+        let item = names.get(*selected).cloned().unwrap_or_default();
+        let replace_from = *replace_from;
         let cursor = self
             .wb
             .editing

@@ -404,21 +404,20 @@ impl AppView {
         }
 
         if editing {
-            // Formula completion popup: arrows select, Enter/Tab insert.
-            if self.completion.is_some() {
+            // Formula helper keyboard: the name list takes arrows / Tab, the
+            // signature card is passive (typing keeps editing in place).
+            if let Some(Completion::List { selected, names, .. }) = &mut self.completion {
                 match key {
                     "arrowdown" => {
-                        let c = self.completion.as_mut().unwrap();
-                        if c.selected + 1 < c.items.len() {
-                            c.selected += 1;
+                        if *selected + 1 < names.len() {
+                            *selected += 1;
                         }
                         cx.notify();
                         return;
                     }
                     "arrowup" => {
-                        let c = self.completion.as_mut().unwrap();
-                        if c.selected > 0 {
-                            c.selected -= 1;
+                        if *selected > 0 {
+                            *selected -= 1;
                         }
                         cx.notify();
                         return;

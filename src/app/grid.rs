@@ -2,6 +2,7 @@
 //! (split from app.rs).
 use super::*;
 use super::types::*;
+use crate::formula_helper;
 use gpui_kit::*;
 
 impl AppView {
@@ -707,32 +708,285 @@ impl AppView {
             }
         }
 
-        // Formula completion popup (drawn last = on top of cells).
+        // Formula helper popup (IronCalc `FormulaHelper` parity, batch 21):
+        // the name list while typing a name, the signature card inside a call.
+        // Both hang under the cell being edited, like the webapp's helper.
         if let Some(cp) = &self.completion {
-            let items = cp.items.clone();
-            let selected = cp.selected;
-            let mut panel = div()
-                .absolute()
-                .top(px(COL_HEADER_H + 2.0))
-                .left(px(2.0))
-                .w(px(220.0))
-                .bg(C_PANEL_BG)
-                .border_1()
-                .border_color(C_BORDER)
-                .rounded_md()
-                .py_1();
-            for (idx, item) in items.iter().enumerate() {
-                panel = panel.child(
-                    div()
-                        .px_2()
-                        .py_0p5()
-                        .bg(if idx == selected { C_HOVER_BG } else { C_PANEL_BG })
-                        .text_size(px(12.))
-                        .text_color(C_TEXT)
-                        .child(item.clone()),
-                );
+            let cell = self.wb.view();
+            let xw = cols
+                .iter()
+                .find(|(c, _, _)| *c == cell.column)
+                .map(|(_, x, w)| (*x, *w));
+            let yh = rows
+                .iter()
+                .find(|(r, _, _)| *r == cell.row)
+                .map(|(_, y, h)| (*y, *h));
+            // Cards hang just under the edited cell; when they would run off
+            // the bottom edge they flip above it (the webapp scrolls, we keep
+            // the whole card visible).
+            let win_h: f32 = window.fully_visible_bounds().size.height.into();
+            let est_h = match cp {
+                Completion::List { names, .. } => 40.0 * names.len() as f32 + 90.0,
+                Completion::Detail { .. } => 480.0,
+            };
+            let (pop_x, mut pop_y) = match (xw, yh) {
+                (Some((x, _)), Some((y, h))) => (x, y + h + 6.0),
+                _ => (2.0, 2.0),
+            };
+            if pop_y + est_h + 8.0 > win_h {
+                pop_y = yh
+                    .map(|(y, _)| (y - est_h - 4.0).max(2.0))
+                    .unwrap_or(2.0);
             }
-            grid = grid.child(panel);
+
+            match cp {
+                Completion::List {
+                    names,
+                    prefix,
+                    selected,
+                    ..
+                } => {
+                    let items = names.clone();
+                    let prefix = prefix.clone();
+                    let selected = *selected;
+                    let mut panel = div()
+                        .absolute()
+                        .top(px(pop_y))
+                        .left(px(pop_x))
+                        .w(px(250.0))
+                        .bg(C_PANEL_BG)
+                        .border_1()
+                        .border_color(C_BORDER)
+                        .rounded_md()
+                        .shadow_md()
+                        .overflow_hidden()
+                        .py_1()
+                        // Clicks inside the card must not fall through to the
+                        // grid's own hit-testing.
+                        .on_mouse_down(MouseButton::Left, move |_ev, _window, cx| {
+                            cx.stop_propagation();
+                        });
+                    for (idx, item) in items.iter().enumerate() {
+                        let rest = item
+                            .get(prefix.len()..)
+                            .unwrap_or_default()
+                            .to_string();
+                        let head = prefix.clone();
+                        let v_hover = view.clone();
+                        let v_click = view.clone();
+                        let row = div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .px_2()
+                            .py_0p5()
+                            .bg(if idx == selected { C_HOVER_BG } else { C_PANEL_BG })
+                            .text_size(px(12.))
+                            .on_mouse_move(move |_ev, _window, cx| {
+                                v_hover.update(cx, |app, cx| {
+                                    if let Some(Completion::List { selected, .. }) = &mut app.completion
+                                    {
+                                        if *selected != idx {
+                                            *selected = idx;
+                                            cx.notify();
+                                        }
+                                    }
+                                });
+                            })
+                            .on_mouse_down(MouseButton::Left, move |_ev, _window, cx| {
+                                cx.stop_propagation();
+                                v_click.update(cx, |app, cx| {
+                                    if let Some(Completion::List { selected, .. }) = &mut app.completion
+                                    {
+                                        *selected = idx;
+                                    }
+                                    app.insert_completion();
+                                    cx.notify();
+                                });
+                            })
+                            .child(
+                                div()
+                                    .text_color(C_TEXT)
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(head),
+                            )
+                            .child(div().text_color(C_MUTED).child(rest));
+                        // Only the highlighted row carries the description,
+                        // exactly like the webapp's list.
+                        let desc = if idx == selected {
+                            formula_helper::lookup(item)
+                                .map(|info| formula_helper::first_sentence(info.description).to_string())
+                                .filter(|text| !text.is_empty())
+                        } else {
+                            None
+                        };
+                        panel = panel.child(match desc {
+                            Some(text) => div()
+                                .flex()
+                                .flex_col()
+                                .bg(C_HOVER_BG)
+                                .child(row)
+                                .child(
+                                    div()
+                                        .px_2()
+                                        .pb_1()
+                                        .text_size(px(11.))
+                                        .text_color(C_MUTED)
+                                        .child(text),
+                                ),
+                            None => row,
+                        });
+                    }
+                    grid = grid.child(panel);
+                }
+                Completion::Detail { name, active } => {
+                    let info = formula_helper::lookup(name);
+                    let args = info
+                        .map(|info| formula_helper::signature_args(info, *active))
+                        .unwrap_or_default();
+                    let desc = info
+                        .map(|info| info.description.to_string())
+                        .unwrap_or_default();
+                    let examples: Vec<String> = info
+                        .map(|info| info.examples.iter().map(|s| s.to_string()).collect())
+                        .unwrap_or_default();
+                    let docs = info.and_then(|info| formula_helper::docs_url(info.name, info.category));
+                    let collapsed = self.helper_collapsed;
+                    let title = name.clone();
+
+                    let mut header = div()
+                        .flex()
+                        .flex_row()
+                        .items_start()
+                        .justify_between();
+                    let mut sig = div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .flex_wrap()
+                        .gap_x_1()
+                        .text_size(px(12.));
+                    sig = sig.child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(C_TEXT)
+                            .child(title),
+                    );
+                    sig = sig.child(div().text_color(C_MUTED).child("("));
+                    for (idx, arg) in args.iter().enumerate() {
+                        if idx > 0 {
+                            sig = sig.child(div().text_color(C_MUTED).child(", "));
+                        }
+                        sig = sig.child(
+                            div()
+                                .px_0p5()
+                                .rounded_sm()
+                                .text_color(if arg.active { C_TEXT } else { C_MUTED })
+                                .bg(if arg.active {
+                                    C_SELECT_BG
+                                } else {
+                                    C_PANEL_BG
+                                })
+                                .font_weight(if arg.active {
+                                    FontWeight::MEDIUM
+                                } else {
+                                    FontWeight::NORMAL
+                                })
+                                .child(arg.label.clone()),
+                        );
+                    }
+                    sig = sig.child(div().text_color(C_MUTED).child(")"));
+                    header = header.child(sig);
+
+                    // Collapse toggle: the card shrinks to its signature line.
+                    let v_toggle = view.clone();
+                    header = header.child(
+                        div()
+                            .px_1()
+                            .rounded_sm()
+                            .text_size(px(11.))
+                            .text_color(C_MUTED)
+                            .on_mouse_down(MouseButton::Left, move |_ev, _window, cx| {
+                                cx.stop_propagation();
+                                v_toggle.update(cx, |app, cx| {
+                                    app.helper_collapsed = !app.helper_collapsed;
+                                    cx.notify();
+                                });
+                            })
+                            .child(if collapsed { "▸" } else { "▾" }),
+                    );
+
+                    let mut panel = div()
+                        .absolute()
+                        .top(px(pop_y))
+                        .left(px(pop_x))
+                        .w(px(340.0))
+                        .flex()
+                        .flex_col()
+                        .gap_y_1p5()
+                        .bg(C_PANEL_BG)
+                        .border_1()
+                        .border_color(C_BORDER)
+                        .rounded_md()
+                        .shadow_md()
+                        .px_3()
+                        .py_2()
+                        .on_mouse_down(MouseButton::Left, move |_ev, _window, cx| {
+                            cx.stop_propagation();
+                        })
+                        .child(header);
+
+                    if !collapsed {
+                        panel = panel.child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(C_MUTED)
+                                .child(desc),
+                        );
+                        if let Some(url) = docs {
+                            let v_link = view.clone();
+                            panel = panel.child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_x_1()
+                                    .text_size(px(11.5))
+                                    .text_color(C_SELECT_BORDER)
+                                    .on_mouse_down(MouseButton::Left, move |_ev, _window, cx| {
+                                        cx.stop_propagation();
+                                        open_docs_url(&url);
+                                        v_link.update(cx, |_, cx| cx.notify());
+                                    })
+                                    .child("Read more")
+                                    .child("↗"),
+                            );
+                        }
+                        if !examples.is_empty() {
+                            panel = panel.child(
+                                div()
+                                    .text_size(px(10.5))
+                                    .text_color(C_MUTED)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child("Examples"),
+                            );
+                            for example in examples {
+                                panel = panel.child(
+                                    div()
+                                        .px_2()
+                                        .py_1()
+                                        .rounded_sm()
+                                        .bg(C_HEADER_BG)
+                                        .text_size(px(11.))
+                                        .text_color(C_TEXT)
+                                        .child(example),
+                                );
+                            }
+                        }
+                    }
+                    grid = grid.child(panel);
+                }
+            }
         }
 
         // Grid-level mouse handling: live fill-drag feedback and the
@@ -836,5 +1090,23 @@ impl AppView {
 
         grid
     }
+}
 
+/// Opens a function's docs page in the system browser — the detail card's
+/// "Read more" link (IronCalc links to docs.ironcalc.com).
+fn open_docs_url(url: &str) {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(url).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
 }

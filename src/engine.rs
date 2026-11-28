@@ -18,6 +18,7 @@ mod lifecycle;
 mod view;
 mod sheets;
 mod edit;
+pub use edit::FormulaHint;
 mod clipboard;
 mod styles;
 mod layout;
@@ -613,23 +614,6 @@ fn text_match(op: &TextOperator, display: &str, value: &str) -> bool {
         TextOperator::Equals => d == v,
     }
 }
-
-/// Common function names for formula auto-completion (the engine implements
-/// 497 functions; this is the frequently-used subset shown in the UI).
-const FUNCTION_NAMES: &[&str] = &[
-    "ABS", "ACOS", "AND", "ASIN", "ATAN", "AVERAGE", "AVERAGEIF", "AVERAGEIFS", "CEILING",
-    "CHAR", "CHOOSE", "CODE", "COLUMN", "CONCAT", "CONCATENATE", "COUNT", "COUNTA", "COUNTBLANK",
-    "COUNTIF", "COUNTIFS", "DATE", "DATEDIF", "DAY", "DAYS", "DEGREES", "ERROR.TYPE", "EXACT",
-    "EXP", "FALSE", "FIND", "FLOOR", "FORMAT", "HLOOKUP", "HOUR", "IF", "IFERROR", "IFNA",
-    "IFS", "INDEX", "INDIRECT", "INT", "ISBLANK", "ISERROR", "ISEVEN", "ISNUMBER", "ISODD",
-    "LEFT", "LEN", "LN", "LOG", "LOG10", "LOOKUP", "LOWER", "MATCH", "MAX", "MAXIFS", "MEDIAN",
-    "MID", "MIN", "MINIFS", "MINUTE", "MOD", "MONTH", "NOT", "NOW", "OFFSET", "OR", "PI",
-    "POWER", "PRODUCT", "PROPER", "QUOTIENT", "RADIANS", "RAND", "RANDBETWEEN", "RANK", "REPT",
-    "RIGHT", "ROUND", "ROUNDDOWN", "ROUNDUP", "ROW", "SEARCH", "SECOND", "SIGN", "SIN", "SQRT",
-    "STDEV", "STDEVP", "SUBSTITUTE", "SUM", "SUMIF", "SUMIFS", "SUMPRODUCT", "SUMSQ", "TAN",
-    "TEXT", "TIME", "TODAY", "TRIM", "TRUE", "TRUNC", "UPPER", "VALUE", "VAR", "VLOOKUP",
-    "WEEKDAY", "XLOOKUP", "YEAR",
-];
 
 #[cfg(test)]
 mod tests {

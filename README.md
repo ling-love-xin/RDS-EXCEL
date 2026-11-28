@@ -173,12 +173,14 @@ src/
 ├── main.rs      # gpui-kit 入口：application().run + open_window + 初始聚焦
 ├── lib.rs       # pub mod app; pub mod engine; pub mod icons;
 ├── icons.rs     # 工具栏图标集：Lucide SVG 内嵌常量 + 自绘对齐图标 + 批次19 的 9 个边框 glyph
+├── formula_data.rs   # 批次21 生成物：官方 functions.json → 492 个函数（签名/描述/示例）
+├── formula_helper.rs # 批次21 纯函数：lookup / matching_names / first_sentence / display_arg_name / docs_url / signature_args
 ├── engine.rs    # 引擎封装层：常量/类型（ViewInfo/EditState/WorkbookState/CfRuleView）+ 自由函数 + 单测
 ├── engine/      # 引擎子模块（批次16 拆分，每个方法组一个文件，统一 `impl WorkbookState`）
 │   ├── lifecycle.rs  # new_empty / open / save（tmp + rename 原子写）
 │   ├── view.rs       # 选区/视图/键盘导航 + 状态栏文本
 │   ├── sheets.rs     # 工作表增删改移/合并/行列选区/列行移动隐藏
-│   ├── edit.rs       # 单元格值/编辑提交/撤销重做/内容读取
+│   ├── edit.rs       # 单元格值/编辑提交/撤销重做/内容读取 + 批次21 formula_hint（FormulaHint）
 │   ├── clipboard.rs  # 复制剪切粘贴/内部 JSON 剪贴板/选区 PNG 导出
 │   ├── styles.rs     # 样式设置与读取/Cell Inspector/单元格数值与错误判定
 │   ├── layout.rs     # 行列宽高/auto-fit/增删行列/隐藏/冻结
@@ -207,10 +209,15 @@ tests/         # headless 集成测试（#[gpui_kit::test]，不依赖真实窗�
 ├── named_style_ui.rs    # 批次16：命名样式 CRUD
 ├── border_ui.rs         # 批次17/19：边框预设 + 类型/线型/颜色选择器（6 用例）
 ├── ime_input.rs         # 批次18：IME 预编辑/提交/取消 + WM_CHAR 不重复插入
-└── color_picker.rs      # 批次20：Hex/HSV 往返 + 键入重推 + 三目标落色/取消（5 用例）
+├── color_picker.rs      # 批次20：Hex/HSV 往返 + 键入重推 + 三目标落色/取消（5 用例）
+└── formula_helper.rs    # 批次21：名称列表收窄/接受 + 签名卡实参上下文 + 折叠记忆（4 用例）
+
+scripts/
+├── data/ironcalc-functions.json  # 官方函数目录原始副本（MIT，492 项，283 KB）
+└── gen_formula_data.py           # 生成 src/formula_data.rs（改逻辑请改它后重跑）
 
 assets/icons/  # Lucide SVG（含批次17 新增 border-all.svg）
-docs/screenshots/  # README 引用的真实窗口截图（批次20 三张）
+docs/screenshots/  # README 引用的真实窗口截图（批次20 三张 + 批次21 三张）
 ```
 
 拆分原则：`app.rs` / `engine.rs` 只保留类型定义、常量、自由函数与单测，子模块经
@@ -241,6 +248,8 @@ docs/screenshots/  # README 引用的真实窗口截图（批次20 三张）
 | 批次18 | **IME 中文合成接入**（解除第 3 类「IME 串全丢」）：新增 `src/app/ime.rs` 实现 `EntityInputHandler`，并在 paint 期用 `canvas` 调用 `Window::handle_input` 注册；编辑态可打印字符改由 `WM_CHAR` 落到 handler（杜绝 IME 拼音字母从 key_char 泄漏），提交/预编辑/取消三条路径齐备；lib 14/14 + `tests/ime_input.rs` 4/4 | ✅ 已完成 |
 | 批次19 | **边框选择器复刻 IronCalc `BorderPicker`**：2×5 图标网格 10 种 BorderType（All/Inner/CenterH/CenterV/Outer · None/Top/Right/Bottom/Left）+ 颜色子菜单 + 9 种线型子菜单（带自绘预览）；按下即应用、重复按同一类型清除；引擎补 `centerh`/`centerv` 并校验线型名。顺带修掉 `color_hex_to_style` 把色相当度数传给 gpui `hsla()`（h 被 clamp 到 0..1）导致调色板所有彩色塌成红色。lib 14/14 + `tests/border_ui.rs` 6/6 | ✅ 已完成 |
 | 批次20 | **高级颜色选择器复刻 IronCalc `AdvancedColorPicker`**：SV 方块（色相底色 + 白/黑双层渐变 + 可拖拽标记）+ 6 段色相条（带位置 caret）+ `#` 前缀 Hex 输入框（键入即重推 HSV）+ 预览色块 + Cancel / ✓ Apply；三个调色板（文字/填充/边框）各加「＋ Custom…」入口；Esc 取消、外部点击关闭、面板吞噬点击不穿透。纯函数 `hex_to_rgb/rgb_to_hsv/hsv_to_hex` 全量可测。lib 14/14 + `tests/color_picker.rs` 5/5（合计 9 目标 45 用例） | ✅ 已完成 |
+
+| 批次21 | **公式助手复刻 IronCalc `FormulaHelper`**：内置官方 `functions.json`（492 个函数/签名/描述/示例，MIT）驱动补全；名称列表（前缀加粗、仅选中行显示首句描述、hover 改选中、点击/Enter/Tab 接受）+ 参数签名卡（当前实参高亮、描述、`Read more` 打开 docs、`Examples`、`▾` 折叠且跨公式记忆）；参数上下文优先于函数名（`Argument` > `FunctionName`）；顺带修掉 `replace_from` 相对公式正文（去 `=`）导致的补全吞掉等号。lib 20/20 + `tests/formula_helper.rs` 4/4 | ✅ 已完成 |
 
 UI 交互参考 [VisiGrid](https://github.com/VisiGrid/VisiGrid)：命令面板、键盘优先（Ctrl+D/R 填充）、即输即预览条件格式、三套右键菜单布局；批次5 布局参考 [IronCalc](https://github.com/ironcalc/IronCalc) 官方前端（Toolbar 单行图标栏、RightDrawer 300–500px 拖拽、LinkTooltip）。参考项目仅作交互借鉴，功能完全来自 IronCalc 引擎。
 
@@ -439,6 +448,50 @@ UI 交互参考 [VisiGrid](https://github.com/VisiGrid/VisiGrid)：命令面板�
      配合 `RDS_SNAPSHOT` 环境变量（`palette` / `panel` / `applied`）在启动时预置 UI 状态，
      无需鼠标注入就能拍到这三种画面；该钩子只在 `AppView::new` 里读一次，正常启动不受影响。
 
+### 批次21 公式助手（对齐 IronCalc `FormulaHelper`）
+
+- **对齐依据**：官方前端 `webapp/IronCalc/src/components/FormulaHelper/FormulaHelper.tsx`
+  与同目录 `formulaCompletion.ts`。两张卡片——`FunctionList`（每行函数名，**仅选中行**
+  追加一句描述）与 `FunctionDetail`（`NAME ( arg, [arg] )` 签名 + 当前实参高亮 + 描述 +
+  `Read more` + `Examples` + 右上角折叠）。判定顺序：**实参上下文优先于函数名列表**
+  （`Argument` > `FunctionName`）；`activeIndex` 用 `min(index, args.len()-1)` 钳到最后一个
+  参数，所以多打一个逗号也不会把签名清空。
+- **数据层（官方函数目录，MIT）**：`scripts/data/ironcalc-functions.json`（283 KB，492 个
+  函数，含 `tier/category/args/description/examples`，可选参数名尾部 `*`、重复参数 `...`）
+  保留原始副本；`scripts/gen_formula_data.py` 生成 `src/formula_data.rs`（4222 行 / 350 KB，
+  `FnArg{name,ty,desc,optional}` + `FnInfo{name,category,description,args,examples}` + 按大写名
+  排序的 `FUNCTIONS`，`T.TEST` 这类带点的名字在静态符号里写作 `T_TEST`）。**该文件是生成物，
+  要改请改脚本后重跑**，不要手改。
+- **纯函数层 `src/formula_helper.rs`**：`lookup`（大小写不敏感二分）、`matching_names`、
+  `first_sentence`（对齐官方 `^.*?[.!?](\s|$)`）、`display_arg_name`（`...`→`…`、尾部
+  `*`→`[name]`）、`docs_url`（category 1..10 → database / date_and_time / engineering /
+  financial / information / logical / lookup_and_reference / math_and_trigonometry /
+  statistical / text 十个目录，点转 `-` 作锚点，`T.TEST` → `#t-test`）、`signature_args`。
+- **引擎层**：`WorkbookState::formula_hint(formula, cursor) -> Option<FormulaHint>`
+  （`Detail{name, active}` / `List{names, replace_from}`）取代旧的 `formula_completion`；
+  仍只用 `ironcalc_base` 的 `ExpectedTokens`，不自己数括号逗号。原来的
+  `const FUNCTION_NAMES`（110 项常用子集）删除，改由 492 条目录全量补全。
+- **顺手修掉的真缺陷**：引擎的 `replace_from` 是相对**去掉 `=` 的公式正文**（`model.rs`
+  里 `strip_prefix('=')` 后 `cursor-1`），旧代码直接拿去 `replace_range`，一旦接受补全就会把
+  开头的 `=` 一起替换掉；`formula_hint` 现在按 `starts_with('=')` 补 1 个字符偏移。
+- **UI**：列表 250px 宽，前缀加粗、余下灰色，选中行底色 `C_HOVER_BG` + 下面一句描述；
+  `on_mouse_move` 改选中、`on_mouse_down` 接受后关闭（`cx.stop_propagation()`，点卡片不会
+  改选区）；`SUM` 这种「打的字就是唯一候选」时列表自动收起，不再盖住单元格。签名卡 340px 宽，
+  参数逐个成块、当前实参 `C_SELECT_BG` 底 + 加粗，`▾/▸` 折叠状态存在 `AppView.helper_collapsed`
+  （对齐官方模块级 `lastCollapsed`，跨公式记忆）。卡片默认贴在被编辑单元格下方，纵向越界就整块
+  翻到单元格上方（官方是内部滚动 + portal 翻转）。
+- **键盘**：列表态 ↑↓ 改选中、Enter/Tab 接受、Esc 收起；签名卡是被动的，不抢 Enter/Esc，
+  照常提交编辑。
+- **测试**：lib 20/20（其中 `formula_helper` 6 个纯函数用例）+ `tests/formula_helper.rs`
+  4 用例——前缀收窄与接受只替换前缀、实参上下文（`=SUM(` / `=SUM(B1,` / `=SUM(B1,B2,`）、
+  卡内再打函数名翻回列表、折叠状态跨公式保持、目录内容（签名/描述/示例/docs 链接）与钳位。
+
+<img src="docs/screenshots/batch21-formula-helper-list.png" width="620" alt="名称列表：=SU 的前缀加粗，选中行 SUBSTITUTE 带首句描述">
+
+<img src="docs/screenshots/batch21-formula-helper-detail.png" width="620" alt="签名卡：=VLOOKUP(B1, 时高亮 table_array，含描述/Read more/Examples">
+
+<img src="docs/screenshots/batch21-formula-helper-flip.png" width="620" alt="底部单元格：卡片整块翻到单元格上方，仍完整可见">
+
 ## 架构要点
 
 - 核心引擎是 `ironcalc::base` 的 `UserModel<'a>`（专为 UI 设计：内置 undo/redo、工作表操作、
@@ -471,6 +524,9 @@ UI 交互参考 [VisiGrid](https://github.com/VisiGrid/VisiGrid)：命令面板�
 - 高级颜色选择器（批次20）：面板固定 208×244，只做水平 clamp（右侧越界贴右边界），
   未实现官方 `createAnchoredPortal` 的「底部越界翻到 anchor 上方」——三个入口都在
   工具栏/调色板下方，暂不会触底；官方 `recentColors`（14 个最近色）只维护不渲染，RDS 未做
+- 公式助手（批次21）：列表一次最多 8 项且**无滚动条**（官方是可滚的 FixedSizeList）；
+  卡片在底部越界时整块翻到单元格上方而不是内部滚动；列表只含内置函数，未合并官方的
+  「命名函数 / 定义名称」两类；`Read more` 调用系统浏览器打开 docs.ironcalc.com
 - 条件格式"即输即预览"本地覆盖 CellIs / Text / Blanks / NotBlanks / Errors / NoErrors /
   Duplicate / Unique 八类规则（引擎不导出逐格 CF 结果 `CfCellResult` 为 `pub(crate)`）；
   Formula / ColorScale / DataBar / IconSet 仍只有列表/优先级/删除可见，逐格预览待引擎导出能力

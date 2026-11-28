@@ -82,12 +82,40 @@ struct SidebarMenu {
     y: f64,
 }
 
-/// Formula auto-completion popup.
-struct Completion {
-    items: Vec<String>,
-    /// char offset in the edit text where the inserted name replaces text.
-    replace_from: usize,
-    selected: usize,
+/// Snapshot of the formula helper for headless assertions (batch 21).
+pub enum HelperState {
+    /// Function-name list with the typed prefix and the highlighted row.
+    List {
+        names: Vec<String>,
+        prefix: String,
+        selected: usize,
+        replace_from: usize,
+    },
+    /// Signature card: which function and which argument is active.
+    Detail {
+        name: String,
+        active: usize,
+        collapsed: bool,
+    },
+}
+
+/// Formula helper popup (IronCalc `FormulaHelper` parity, batch 21).
+enum Completion {
+    /// Function-name list: candidates filtered by the typed prefix.
+    List {
+        names: Vec<String>,
+        /// typed prefix, highlighted inside each row (upper-cased).
+        prefix: String,
+        /// char offset in the edit text where the inserted name replaces text.
+        replace_from: usize,
+        selected: usize,
+    },
+    /// Signature card shown while the cursor sits inside a call.
+    Detail {
+        name: String,
+        /// zero-based index of the argument the cursor is in.
+        active: usize,
+    },
 }
 
 /// One sheet-tab position (window coords) recorded during render for drag-drop.
@@ -328,6 +356,9 @@ pub struct AppView {
     sheet_drag: Option<SheetDrag>,
     sheet_menu: Option<SheetMenu>,
     completion: Option<Completion>,
+    /// Formula helper detail card collapsed state. IronCalc remembers this in
+    /// a module-level `lastCollapsed`, so it survives between formulas.
+    helper_collapsed: bool,
     /// Tab bounds recorded during render (for drag-reorder hit-testing).
     tab_bounds: Vec<TabBound>,
     /// Context menu currently shown (sheet tab menu).
@@ -440,6 +471,7 @@ impl AppView {
             sheet_drag: None,
             sheet_menu: None,
             completion: None,
+            helper_collapsed: false,
             tab_bounds: Vec::new(),
             sheet_menu_kind: None,
             sub_panel: None,
@@ -505,6 +537,23 @@ impl AppView {
                 }
                 app.apply_advanced_color();
                 let _ = app.wb.set_selected_cell(2, 1);
+            }
+            // Batch 21: the formula helper, name list and signature card.
+            Ok("helper") => {
+                let _ = app.wb.set_selected_cell(3, 2);
+                app.editor_mode = EditorMode::Edit;
+                app.set_formula_text("=SU");
+            }
+            Ok("helper_detail") => {
+                let _ = app.wb.set_selected_cell(3, 2);
+                app.editor_mode = EditorMode::Edit;
+                app.set_formula_text("=VLOOKUP(B1,");
+            }
+            // Flip check: a cell low in the window pushes the card upward.
+            Ok("helper_low") => {
+                let _ = app.wb.set_selected_cell(18, 2);
+                app.editor_mode = EditorMode::Edit;
+                app.set_formula_text("=SU");
             }
             _ => {}
         }

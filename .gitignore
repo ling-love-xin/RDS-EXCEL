@@ -16,6 +16,9 @@
 .rds-excel-pinned.txt
 .rds-excel-recent.txt
 
+# Personal scratch probe (kept out of the repo; delete it any time)
+/tests/_probe.rs
+
 # OS noise
 Thumbs.db
 desktop.ini

@@ -4,40 +4,66 @@
 //! `impl WorkbookState`; shared types and helpers stay in `engine.rs`.
 
 use super::*;
+use crate::formula_helper;
+
+/// What the formula helper should show while a formula is being typed.
+///
+/// Mirrors the shape the IronCalc webapp derives from the engine's
+/// `expecting` tokens (`getCompletion` in `formulaCompletion.ts`): argument
+/// context wins over the function-name list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FormulaHint {
+    /// The cursor is inside a call: `name` is the function, `active` the zero-
+    /// based argument index the cursor sits in.
+    Detail { name: String, active: usize },
+    /// The cursor is on a partial function name: `names` are the candidates
+    /// (upper-case, sorted), `replace_from` the char offset the accepted name
+    /// replaces.
+    List {
+        names: Vec<String>,
+        replace_from: usize,
+    },
+}
 
 impl WorkbookState {
-    /// Returns (candidate function names, replace_from) for a formula being
-    /// typed, or None when the cursor is not at a function-name position.
-    pub fn formula_completion(
-        &mut self,
-        formula: &str,
-        cursor: usize,
-    ) -> Option<(Vec<String>, usize)> {
+    /// What the formula helper should render for `formula` at char `cursor`.
+    pub fn formula_hint(&mut self, formula: &str, cursor: usize) -> Option<FormulaHint> {
         let (row, col) = self.selected_cell();
         let ctx = self
             .model
             .formula_completion(self.sheet(), row, col, formula, cursor)
             .ok()?;
-        let mut prefix = None;
-        for e in &ctx.expecting {
-            if let ExpectedTokens::FunctionName(p) = e {
-                prefix = Some(p.clone());
-                break;
+        // The engine parses the body without the leading `=`, so every offset
+        // it reports is shifted one char left of the editor text.
+        let shift = usize::from(formula.starts_with('='));
+
+        // Argument context first: "=SUM(" and "=SUMIF(A1," land here.
+        for expected in &ctx.expecting {
+            if let ExpectedTokens::Argument(name, one_based) = expected {
+                return Some(FormulaHint::Detail {
+                    name: name.to_ascii_uppercase(),
+                    active: (*one_based as usize).saturating_sub(1),
+                });
             }
         }
-        let prefix = prefix?;
-        let upper = prefix.to_ascii_uppercase();
-        let list = FUNCTION_NAMES
-            .iter()
-            .filter(|f| f.starts_with(&upper))
-            .take(10)
-            .map(|s| s.to_string())
-            .collect::<Vec<_>>();
-        if list.is_empty() {
-            None
-        } else {
-            Some((list, ctx.replace_from))
+
+        // Otherwise a partial function name: "=SU" -> SUM, SUMIF, ...
+        for expected in &ctx.expecting {
+            if let ExpectedTokens::FunctionName(prefix) = expected {
+                let names: Vec<String> = formula_helper::matching_names(prefix, 8)
+                    .into_iter()
+                    .map(|name| name.to_string())
+                    .collect();
+                if names.is_empty() {
+                    return None;
+                }
+                return Some(FormulaHint::List {
+                    names,
+                    replace_from: ctx.replace_from + shift,
+                });
+            }
         }
+        None
     }
 }
 

@@ -5,4 +5,6 @@
 
 pub mod app;
 pub mod engine;
+pub mod formula_data;
+pub mod formula_helper;
 pub mod icons;
